@@ -228,7 +228,10 @@ local function openPopup(anchor, width, height, onClose)
 	connect(popup.MouseButton1Click, closePopup)
 	local position = anchor.AbsolutePosition + Vector2.new(0, anchor.AbsoluteSize.Y + 1)
 	local inset = game:GetService("GuiService"):GetGuiInset()
-	local _, inner = field(popup, UDim2.fromOffset(width, height), UDim2.fromOffset(position.X, position.Y + inset.Y))
+	local screen = gui.AbsoluteSize
+	local x = math.clamp(position.X, 0, math.max(screen.X - width, 0))
+	local y = math.clamp(position.Y + inset.Y, 0, math.max(screen.Y - height, 0))
+	local _, inner = field(popup, UDim2.fromOffset(width, height), UDim2.fromOffset(x, y))
 	if onClose then
 		popup.Destroying:Connect(onClose)
 	end
@@ -404,23 +407,82 @@ local function addons(api, row)
 		end
 
 		connect(box.MouseButton1Click, function()
-			local panel = openPopup(box, 172, 60)
-			local channels = { { "H", function() return h end, function(x) h = x end },
-				{ "S", function() return s end, function(x) s = x end },
-				{ "V", function() return v end, function(x) v = x end } }
-			for i, channel in channels do
-				local bar, track = field(panel, UDim2.new(1, -8, 0, 15), UDim2.fromOffset(4, 4 + (i - 1) * 19))
-				local fill = new("Frame", { BackgroundColor3 = "AccentColor", Size = UDim2.fromScale(channel[2](), 1) }, track)
-				text(track, channel[1], CENTER)
-				drag(bar, function()
-					local x = math.clamp((mouse().X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-					channel[3](x)
-					fill.Size = UDim2.fromScale(x, 1)
-					obj.Value = Color3.fromHSV(h, s, v)
-					inner.BackgroundColor3 = obj.Value
-					obj:Fire()
-				end)
+			local panel = openPopup(box, 213, 234)
+			text(panel, info.Title or "Color", { Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 18) })
+
+			local map = new("ImageLabel", { Position = UDim2.fromOffset(4, 20), Size = UDim2.fromOffset(180, 180),
+				BorderSizePixel = 0, Image = "rbxassetid://4155801252" }, panel) -- Linoria's SatVibMap image
+			local cursor = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8, 8),
+				BackgroundColor3 = rgb(255, 255, 255) }, map)
+			new("UICorner", { CornerRadius = UDim.new(1, 0) }, cursor)
+			new("UIStroke", { Thickness = 1, Color = rgb(0, 0, 0) }, cursor)
+
+			local strip = new("Frame", { Position = UDim2.fromOffset(189, 20), Size = UDim2.fromOffset(16, 180),
+				BackgroundColor3 = rgb(255, 255, 255) }, panel)
+			local keys = {}
+			for i = 0, 10 do
+				table.insert(keys, ColorSequenceKeypoint.new(i / 10, Color3.fromHSV(i / 10, 1, 1)))
 			end
+			new("UIGradient", { Color = ColorSequence.new(keys), Rotation = 90 }, strip)
+			local line = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.new(1, 0, 0, 3),
+				BackgroundColor3 = rgb(255, 255, 255) }, strip)
+			new("UIStroke", { Thickness = 1, Color = rgb(0, 0, 0) }, line)
+
+			local function entry(x, width)
+				local _, holder = field(panel, UDim2.fromOffset(width, 20), UDim2.fromOffset(x, 205))
+				return new("TextBox", { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 1, 0),
+					Position = UDim2.fromOffset(4, 0), FontFace = Library.Font, TextSize = 14, TextColor3 = "FontColor",
+					TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Text = "" }, holder)
+			end
+			local hexBox, rgbBox = entry(4, 80), entry(88, 117)
+
+			local function sync()
+				map.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+				cursor.Position = UDim2.fromScale(s, 1 - v)
+				line.Position = UDim2.fromScale(0, h)
+				local c = obj.Value
+				hexBox.Text = "#" .. string.upper(c:ToHex())
+				rgbBox.Text = string.format("%d, %d, %d", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5),
+					math.floor(c.B * 255 + 0.5))
+			end
+			local function commit()
+				obj.Value = Color3.fromHSV(h, s, v)
+				inner.BackgroundColor3 = obj.Value
+				sync()
+				obj:Fire()
+			end
+			-- 0..1 position of the mouse inside a frame; AbsolutePosition excludes the top bar inset
+			local function at(frame)
+				local m, inset = mouse(), game:GetService("GuiService"):GetGuiInset()
+				return math.clamp((m.X - frame.AbsolutePosition.X) / frame.AbsoluteSize.X, 0, 1),
+					math.clamp((m.Y - inset.Y - frame.AbsolutePosition.Y) / frame.AbsoluteSize.Y, 0, 1)
+			end
+			drag(map, function()
+				local x, y = at(map)
+				s, v = x, 1 - y
+				commit()
+			end)
+			drag(strip, function()
+				local _, y = at(strip)
+				h = y
+				commit()
+			end)
+			local function typed(color)
+				if color then
+					obj:SetValueRGB(color)
+				end
+				sync() -- also restores the text after bad input
+			end
+			connect(hexBox.FocusLost, function()
+				local ok, color = pcall(Color3.fromHex, hexBox.Text)
+				typed(ok and color)
+			end)
+			connect(rgbBox.FocusLost, function()
+				local r, g, b = string.match(rgbBox.Text, "^%s*(%d+)%D+(%d+)%D+(%d+)%s*$")
+				r, g, b = tonumber(r), tonumber(g), tonumber(b)
+				typed(r and r <= 255 and g <= 255 and b <= 255 and rgb(r, g, b))
+			end)
+			sync()
 		end)
 		return api
 	end
@@ -622,13 +684,17 @@ function Container:AddDropdown(idx, info)
 			spin(false)
 		end)
 		spin(true)
+		local opened = popup
 		local scroll = new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 			ScrollBarThickness = 2, CanvasSize = UDim2.fromOffset(0, #choices * 18) }, panel)
 		list(scroll)
 		for i, value in choices do
 			local item = new("TextButton", { Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1,
 				LayoutOrder = i }, scroll)
-			local name = text(item, tostring(value), { Position = UDim2.fromOffset(4, 0) })
+			local name = text(item, tostring(value), { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -8, 1, 0) })
+			local bar = new("Frame", { Size = UDim2.new(0, 2, 1, -4), Position = UDim2.fromOffset(1, 2),
+				BackgroundColor3 = "AccentColor" }, item)
+			local hovered = false
 			local function mark()
 				local on
 				if obj.Multi then
@@ -636,25 +702,48 @@ function Container:AddDropdown(idx, info)
 				else
 					on = obj.Value == value
 				end
-				paint(name, "TextColor3", on and "AccentColor" or "FontColor")
+				bar.Visible = on == true
+				paint(name, "TextColor3", on and "FontColor" or "DimColor")
+				tween(item, { BackgroundColor3 = hovered and "OutlineColor" or "TabColor",
+					BackgroundTransparency = (hovered or on) and 0 or 1 })
 			end
 			mark()
+			connect(item.MouseEnter, function()
+				hovered = true
+				mark()
+			end)
+			connect(item.MouseLeave, function()
+				hovered = false
+				mark()
+			end)
 			connect(item.MouseButton1Click, function()
 				if obj.Multi then
 					local picked = table.clone(obj.Value)
 					picked[value] = not picked[value] or nil
 					obj:SetValue(picked)
-					mark()
+				elseif info.AllowNull and obj.Value == value then
+					obj:SetValue(nil)
 				else
-					if info.AllowNull and obj.Value == value then
-						obj:SetValue(nil)
-					else
-						obj:SetValue(value)
-					end
-					closePopup()
+					obj:SetValue(value)
+				end
+				mark()
+				item.BackgroundTransparency, item.BackgroundColor3 = 0, Library.AccentColor
+				tween(item, { BackgroundColor3 = "TabColor" }, 0.15)
+				if not obj.Multi then
+					task.delay(0.12, function() -- long enough to see the pick
+						if popup == opened then
+							closePopup()
+						end
+					end)
 				end
 			end)
 		end
+	end)
+	connect(box.MouseEnter, function()
+		tween(inner.Parent, { BackgroundColor3 = "AccentColor" })
+	end)
+	connect(box.MouseLeave, function()
+		tween(inner.Parent, { BackgroundColor3 = "OutlineColor" })
 	end)
 	tooltip(box, info.Tooltip)
 	return obj
@@ -914,10 +1003,9 @@ function Library:CreateWindow(info)
 	new("UICorner", { CornerRadius = UDim.new(1, 0) }, stripe)
 
 	connect(bar.InputBegan, function(input)
-		if not isClick(input) then
+		if not isClick(input) or popup then
 			return
 		end
-		closePopup()
 		local start, origin = mouse(), window.Position
 		dragging = function()
 			local d = mouse() - start
