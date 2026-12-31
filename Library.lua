@@ -1,4 +1,4 @@
--- RainUI: Linoria-compatible UI library. Sizes and colors are grey theme with columba-style titled boxes, thin sliders and animations.
+-- RainUI: Linoria-compatible UI library. Sizes and colors are grey theme with columba-style titled boxes, large sliders and subtle animations.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
@@ -127,7 +127,7 @@ local function tween(inst, props, seconds, style)
 		end
 		goal[key] = value
 	end
-	local t = TweenService:Create(inst, TweenInfo.new(seconds or 0.16, style or Enum.EasingStyle.Quad,
+	local t = TweenService:Create(inst, TweenInfo.new(seconds or 0.1, style or Enum.EasingStyle.Quad,
 		Enum.EasingDirection.Out), goal)
 	t:Play()
 	return t
@@ -223,8 +223,7 @@ local function openPopup(anchor, width, height, onClose)
 	connect(popup.MouseButton1Click, closePopup)
 	local position = anchor.AbsolutePosition + Vector2.new(0, anchor.AbsoluteSize.Y + 1)
 	local inset = game:GetService("GuiService"):GetGuiInset()
-	local outer, inner = field(popup, UDim2.fromOffset(width, 4), UDim2.fromOffset(position.X, position.Y + inset.Y))
-	tween(outer, { Size = UDim2.fromOffset(width, height) }, 0.18)
+	local _, inner = field(popup, UDim2.fromOffset(width, height), UDim2.fromOffset(position.X, position.Y + inset.Y))
 	if onClose then
 		popup.Destroying:Connect(onClose)
 	end
@@ -283,7 +282,7 @@ local function addons(api, row)
 	function api:AddKeyPicker(idx, info)
 		local obj = valueObject("KeyPicker", idx, info.Default or "N/A")
 		obj.Mode, obj.Callback, obj.ChangedCallback = info.Mode or "Toggle", info.Callback, info.ChangedCallback
-		local state, waiting, pulse = false, false, nil
+		local state, waiting = false, false
 		local box, inner = field(holder, UDim2.fromOffset(29, 17))
 		box.LayoutOrder = 1
 		local label = text(inner, obj.Value, CENTER)
@@ -335,9 +334,6 @@ local function addons(api, row)
 		connect(box.MouseButton1Click, function()
 			task.defer(function()
 				waiting, label.Text = true, "..."
-				pulse = TweenService:Create(label, TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-					{ TextTransparency = 0.8 })
-				pulse:Play()
 			end)
 		end)
 		-- right click cycles the mode
@@ -357,10 +353,6 @@ local function addons(api, row)
 				end
 				if name then
 					waiting = false
-					if pulse then
-						pulse:Cancel()
-					end
-					label.TextTransparency = 0
 					obj:SetValue({ name })
 				end
 				return
@@ -451,13 +443,12 @@ function Container:AddToggle(idx, info)
 		return info.Risky and "RiskColor" or (obj.Value or hovered) and "FontColor" or "DimColor"
 	end
 	local function show()
-		tween(square, { Size = obj.Value and UDim2.fromOffset(7, 7) or UDim2.new() }, 0.2, Enum.EasingStyle.Back)
+		tween(square, { Size = obj.Value and UDim2.fromOffset(7, 7) or UDim2.new() })
 		tween(label, { TextColor3 = colour() })
 	end
 	local function hover(on)
 		hovered = on
-		tween(label, { TextColor3 = colour(), Position = UDim2.fromOffset(on and 22 or 19, 0) })
-		tween(inner.Parent, { BackgroundColor3 = on and "AccentColor" or "OutlineColor" })
+		tween(label, { TextColor3 = colour() })
 	end
 	connect(hit.MouseEnter, function()
 		hover(true)
@@ -484,7 +475,7 @@ function Container:AddToggle(idx, info)
 end
 
 function Container:AddSlider(idx, info)
-	local row = self:Row(30, info.Text)
+	local row = self:Row(40, info.Text)
 	local min, max, rounding = info.Min, info.Max, info.Rounding or 0
 	assert(max > min, "slider " .. tostring(idx) .. ": Max must exceed Min")
 	local obj = valueObject("Slider", idx, math.clamp(info.Default or min, min, max))
@@ -492,17 +483,16 @@ function Container:AddSlider(idx, info)
 	local name = text(row, info.Compact and "" or info.Text or idx, { Size = UDim2.new(1, 0, 0, 17) })
 	local amount = text(row, "", { Size = UDim2.new(1, -1, 0, 17), TextXAlignment = Enum.TextXAlignment.Right })
 	paint(name, "TextColor3", "DimColor")
-	local bar = new("TextButton", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 17),
-		Size = UDim2.new(1, 0, 0, 11) }, row)
+	local bar = new("TextButton", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 19),
+		Size = UDim2.new(1, 0, 0, 18) }, row)
 	local track = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 1, 0.5, 0),
-		Size = UDim2.new(1, -2, 0, 4), BackgroundColor3 = "MainColor" }, bar)
+		Size = UDim2.new(1, -2, 0, 10), BackgroundColor3 = "MainColor" }, bar)
 	local fill = new("Frame", { BackgroundColor3 = "AccentColor", Size = UDim2.new() }, track)
 	local function show()
-		tween(fill, { Size = UDim2.fromScale((obj.Value - min) / (max - min), 1) }, 0.12)
+		fill.Size = UDim2.fromScale((obj.Value - min) / (max - min), 1)
 		amount.Text = string.format("%." .. rounding .. "f", obj.Value) .. (info.Suffix or "")
 	end
 	local function hover(on)
-		tween(track, { Size = UDim2.new(1, -2, 0, on and 7 or 4) })
 		tween(name, { TextColor3 = on and "FontColor" or "DimColor" })
 	end
 	connect(bar.MouseEnter, function()
@@ -551,7 +541,8 @@ function Container:AddDropdown(idx, info)
 	end
 	local function spin(open)
 		for _, stroke in plus do
-			tween(stroke, { Rotation = open and 45 or 0, BackgroundColor3 = open and "FontColor" or "DimColor" }, 0.2)
+			stroke.Rotation = open and 45 or 0
+			tween(stroke, { BackgroundColor3 = open and "FontColor" or "DimColor" })
 		end
 	end
 
@@ -675,7 +666,7 @@ function Container:AddButton(a, b)
 		end)
 		connect(box.MouseButton1Click, function()
 			inner.BackgroundColor3 = Library.AccentColor
-			tween(inner, { BackgroundColor3 = "MainColor" }, 0.35)
+			tween(inner, { BackgroundColor3 = "MainColor" }, 0.15)
 			if config.DoubleClick and not armed then
 				armed, label.Text = true, "Are you sure?"
 				task.delay(1.5, function()
@@ -845,11 +836,11 @@ function Library:CreateWindow(info)
 	self.Animate = function(state)
 		if state then
 			window.Visible = true
-			scale.Scale = baseScale * 0.94
-			tween(scale, { Scale = baseScale }, 0.22, Enum.EasingStyle.Back)
+			scale.Scale = baseScale * 0.98
+			tween(scale, { Scale = baseScale })
 		else
-			tween(scale, { Scale = baseScale * 0.94 }, 0.12)
-			task.delay(0.12, function()
+			tween(scale, { Scale = baseScale * 0.98 })
+			task.delay(0.1, function()
 				if not self.Toggled then
 					window.Visible = false
 				end
@@ -886,7 +877,7 @@ function Library:CreateWindow(info)
 		Text = "", ClearTextOnFocus = false, Visible = false }, bar)
 	local function openSearch()
 		search.Visible = true
-		tween(search, { Size = UDim2.fromOffset(150, 19) }, 0.22)
+		tween(search, { Size = UDim2.fromOffset(150, 19) })
 		search:CaptureFocus()
 	end
 	connect(icon.MouseButton1Click, openSearch)
@@ -899,7 +890,7 @@ function Library:CreateWindow(info)
 	connect(search.FocusLost, function()
 		if search.Text == "" then
 			tween(search, { Size = UDim2.fromOffset(0, 19) })
-			task.delay(0.16, function()
+			task.delay(0.1, function()
 				if not search:IsFocused() and search.Text == "" then
 					search.Visible = false
 				end
@@ -937,22 +928,17 @@ function Library:CreateWindow(info)
 	local function place(seconds)
 		if current then
 			tween(indicator, { Position = UDim2.fromScale((current.index - 1) / #tabs, 0),
-				Size = UDim2.fromScale(1 / #tabs, 1) }, seconds, Enum.EasingStyle.Quint)
+				Size = UDim2.fromScale(1 / #tabs, 1) }, seconds)
 		end
 	end
 	local function select(tab)
 		closePopup()
-		local changed = current ~= tab
 		current = tab
 		for _, other in tabs do
 			other.page.Visible = other == tab
 			tween(other.label, { TextColor3 = other == tab and "FontColor" or "DimColor" })
 		end
-		place(0.28)
-		if changed then
-			tab.page.Position = UDim2.fromOffset(6, 82)
-			tween(tab.page, { Position = UDim2.fromOffset(6, 66) }, 0.24, Enum.EasingStyle.Quint)
-		end
+		place()
 	end
 
 	function Window:AddTab(name)
@@ -1058,11 +1044,11 @@ function Library:Notify(message, duration)
 	message = tostring(message)
 	local lines = math.ceil(#message / 40)
 	local holder = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(300, lines * 17 + 12) }, notices)
-	local slot, inner = field(holder, UDim2.fromScale(1, 1), UDim2.fromOffset(-320, 0), "BackgroundColor")
+	local slot, inner = field(holder, UDim2.fromScale(1, 1), UDim2.fromOffset(-12, 0), "BackgroundColor")
 	text(inner, message, { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -12, 1, 0), TextWrapped = true })
 	local timer = new("Frame", { Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2),
 		BackgroundColor3 = "AccentColor" }, inner)
-	tween(slot, { Position = UDim2.new() }, 0.25, Enum.EasingStyle.Quint)
+	tween(slot, { Position = UDim2.new() })
 	tween(timer, { Size = UDim2.fromOffset(0, 2) }, duration or 5, Enum.EasingStyle.Linear)
 	task.delay(duration or 5, function()
 		holder:Destroy()
