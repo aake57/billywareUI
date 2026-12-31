@@ -187,7 +187,11 @@ end
 local dragging -- function called every mouse move while the button is held
 connect(UserInputService.InputChanged, function(input)
 	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-		dragging()
+		if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			dragging()
+		else
+			dragging = nil
+		end
 	end
 end)
 connect(UserInputService.InputEnded, function(input)
@@ -199,9 +203,11 @@ connect(UserInputService.WindowFocusReleased, function()
 	dragging = nil
 end)
 
+local popup
+
 local function drag(target, fn)
 	connect(target.InputBegan, function(input)
-		if isClick(input) then
+		if isClick(input) and not (popup and not target:IsDescendantOf(popup)) then
 			dragging = fn
 			fn()
 		end
@@ -209,7 +215,6 @@ local function drag(target, fn)
 end
 
 ---------------------------------------------------------------- popups and tooltip
-local popup
 local function closePopup()
 	if popup then
 		popup:Destroy()
@@ -296,21 +301,22 @@ local function addons(api, row)
 		fit()
 
 		local function matches(input)
-			local v = obj.Value
-			return (v == "MB1" and input.UserInputType == Enum.UserInputType.MouseButton1)
-				or (v == "MB2" and input.UserInputType == Enum.UserInputType.MouseButton2)
-				or input.KeyCode.Name == v
+			return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == obj.Value
 		end
+
+		-- older configs may hold a mouse bind
+		local function keyOnly(name)
+			return (name == "MB1" or name == "MB2") and "N/A" or name
+		end
+		obj.Value = keyOnly(obj.Value)
+		label.Text = obj.Value
+		fit()
 
 		function obj:GetState()
 			if self.Mode == "Always" then
 				return true
 			elseif self.Mode ~= "Hold" then
 				return state
-			end
-			if self.Value == "MB1" or self.Value == "MB2" then
-				return UserInputService:IsMouseButtonPressed(Enum.UserInputType[self.Value == "MB1"
-					and "MouseButton1" or "MouseButton2"])
 			end
 			local ok, down = pcall(function()
 				return UserInputService:IsKeyDown(Enum.KeyCode[self.Value])
@@ -319,7 +325,7 @@ local function addons(api, row)
 		end
 
 		function obj:SetValue(data)
-			self.Value, self.Mode = data[1] or self.Value, data[2] or self.Mode
+			self.Value, self.Mode = keyOnly(data[1] or self.Value), data[2] or self.Mode
 			label.Text = self.Value
 			fit()
 			safe(self.ChangedCallback, self.Value)
@@ -343,17 +349,22 @@ local function addons(api, row)
 		end)
 		connect(UserInputService.InputBegan, function(input)
 			if waiting then
-				local name
 				if input.UserInputType == Enum.UserInputType.Keyboard then
-					name = input.KeyCode == Enum.KeyCode.Escape and "N/A" or input.KeyCode.Name
-				elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-					name = "MB1"
-				elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-					name = "MB2"
-				end
-				if name then
 					waiting = false
+					local name = input.KeyCode.Name
+					local menu = Library.ToggleKeybind
+					-- a closed menu or the menu key cancels instead of binding
+					if not info.NoUI and (not Library.Toggled or name == (menu and menu.Value or "RightShift")) then
+						name = obj.Value
+					elseif name == "Escape" then
+						name = "N/A"
+					end
 					obj:SetValue({ name })
+				elseif input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.MouseButton2 then
+					waiting = false
+					label.Text = obj.Value
+					fit()
 				end
 				return
 			end
